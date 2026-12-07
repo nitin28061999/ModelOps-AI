@@ -1,0 +1,12 @@
+{
+    "cSpell.words": [
+        "appuser",
+        "isready",
+        "mlartifacts",
+        "modelops",
+        "PYTHONUNBUFFERED",
+        "urllib",
+        "urlopen"
+    ],
+    "python.terminal.useEnvFile": true
+}
