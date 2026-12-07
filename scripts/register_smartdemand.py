@@ -1,8 +1,10 @@
 import os
+
 import httpx
 
-BASE_URL = os.getenv("MODELOPS_API_URL", "http://localhost:8000")
+BASE_URL = os.getenv("MODELOPS_API_URL", "http://localhost:8010")
 SMARTDEMAND_URL = os.getenv("SMARTDEMAND_API_URL", "http://localhost:8001")
+MODELOPS_API_KEY = os.getenv("MODELOPS_API_KEY", "")
 
 payload = {
     "name": "smartdemand-xgboost",
@@ -30,7 +32,15 @@ payload = {
     }
 }
 
-response = httpx.post(f"{BASE_URL}/api/v1/models", json=payload, timeout=20)
+if not MODELOPS_API_KEY:
+    raise RuntimeError("MODELOPS_API_KEY is not configured")
+
+response = httpx.post(
+    f"{BASE_URL}/api/v1/models",
+    json=payload,
+    headers={"X-API-Key": MODELOPS_API_KEY},
+    timeout=20,
+)
 response.raise_for_status()
 print(response.status_code)
 print(response.json())

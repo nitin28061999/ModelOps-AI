@@ -43,6 +43,7 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       SMARTDEMAND_API_URL: ${SMARTDEMAND_API_URL:-http://host.docker.internal:8001}
       SMARTDEMAND_API_KEY: ${SMARTDEMAND_API_KEY:-}
+      MODELOPS_API_KEY: ${MODELOPS_API_KEY:?MODELOPS_API_KEY must be set in .env}
     ports:
       - "127.0.0.1:8010:8000"
     extra_hosts:

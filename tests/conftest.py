@@ -1,11 +1,13 @@
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from fastapi.testclient import TestClient
+
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
+
 
 @pytest.fixture()
 def client(monkeypatch):
@@ -26,8 +28,11 @@ def client(monkeypatch):
 
     app.dependency_overrides[get_db] = override_get_db
     monkeypatch.setattr("app.services.registry.log_registration", lambda payload: "test-run-123")
+    monkeypatch.setenv("MODELOPS_API_KEY", "test-modelops-key")
+
     with TestClient(app) as test_client:
         yield test_client
+
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()

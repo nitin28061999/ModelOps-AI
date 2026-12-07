@@ -1,6 +1,6 @@
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -24,3 +24,6 @@ class Settings:
     )
 
     smartdemand_api_key: str = os.getenv("SMARTDEMAND_API_KEY", "")
+    modelops_api_key: str = field(
+        default_factory=lambda: os.getenv("MODELOPS_API_KEY", "")
+    )
