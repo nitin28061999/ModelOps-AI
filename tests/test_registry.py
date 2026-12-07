@@ -1,5 +1,8 @@
 import uuid
 
+import app.api.routes as routes  # noqa: PLR0402
+from app.services import registry
+
 PAYLOAD = {
     "name": "smartdemand-xgboost",
     "version": "1.0.0",
@@ -80,3 +83,157 @@ def test_invalid_api_key_rejected(client):
         headers={"X-API-Key": "incorrect-key"},
     )
     assert response.status_code == 401
+
+def test_tracking_retry_success(client, monkeypatch):
+    def fail_tracking(payload, registration_id):
+        raise RuntimeError("MLflow unavailable")
+
+    monkeypatch.setattr(registry, "log_registration", fail_tracking)
+
+    created = client.post(
+        "/api/v1/models",
+        json=PAYLOAD,
+        headers=AUTH_HEADERS,
+    )
+
+    assert created.status_code == 201
+    model_id = created.json()["id"]
+    assert created.json()["tracking_status"] == "failed"
+
+    calls = []
+
+    def succeed_tracking(payload, registration_id):
+        calls.append(registration_id)
+        return "recovered-run-123"
+
+    monkeypatch.setattr(registry, "log_registration", succeed_tracking)
+
+    response = client.post(
+        f"/api/v1/models/{model_id}/tracking/retry",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tracking_status"] == "tracked"
+    assert response.json()["mlflow_run_id"] == "recovered-run-123"
+    assert calls == [model_id]
+
+
+def test_tracking_retry_failure_keeps_failed_status(client, monkeypatch):
+    def fail_tracking(payload, registration_id):
+        raise RuntimeError("MLflow unavailable")
+
+    monkeypatch.setattr(registry, "log_registration", fail_tracking)
+
+    created = client.post(
+        "/api/v1/models",
+        json=PAYLOAD,
+        headers=AUTH_HEADERS,
+    )
+
+    model_id = created.json()["id"]
+
+    response = client.post(
+        f"/api/v1/models/{model_id}/tracking/retry",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tracking_status"] == "failed"
+
+
+def test_tracking_retry_already_tracked_does_not_call_mlflow(
+    client,
+    monkeypatch,
+):  # sourcery skip: simplify-empty-collection-comparison
+    created = client.post(
+        "/api/v1/models",
+        json=PAYLOAD,
+        headers=AUTH_HEADERS,
+    )
+
+    model_id = created.json()["id"]
+    assert created.json()["tracking_status"] == "tracked"
+
+    calls = []
+
+    def unexpected_tracking_call(payload, registration_id):
+        calls.append(registration_id)
+        raise AssertionError("MLflow should not be called")
+
+    monkeypatch.setattr(
+        registry,
+        "log_registration",
+        unexpected_tracking_call,
+    )
+
+    response = client.post(
+        f"/api/v1/models/{model_id}/tracking/retry",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["tracking_status"] == "tracked"
+    assert calls == []
+
+
+def test_tracking_retry_pending_status_returns_conflict(
+    client,
+    monkeypatch,
+):
+    def reject_pending_retry(db, model_id):
+        raise registry.TrackingRetryNotAllowedError(
+            "Only failed registrations can be retried."
+        )
+
+    monkeypatch.setattr(routes, "retry_tracking", reject_pending_retry)
+
+    response = client.post(
+        f"/api/v1/models/{uuid.uuid4()}/tracking/retry",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 409
+
+
+def test_tracking_retry_model_not_found(client):
+    response = client.post(
+        f"/api/v1/models/{uuid.uuid4()}/tracking/retry",
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 404
+
+
+def test_tracking_retry_requires_api_key(client):
+    response = client.post(
+        f"/api/v1/models/{uuid.uuid4()}/tracking/retry",
+    )
+
+    assert response.status_code == 401
+
+def test_retry_tracking_rejects_pending_model(client, test_db):
+    created = client.post(
+        "/api/v1/models",
+        json=PAYLOAD,
+        headers=AUTH_HEADERS,
+    )
+
+    assert created.status_code == 201
+
+    model_id = uuid.UUID(created.json()["id"])
+    record = registry.get_model(test_db, model_id)
+
+    assert record is not None
+
+    record.tracking_status = "pending"
+    test_db.commit()
+
+    try:
+        registry.retry_tracking(test_db, model_id)
+        raise AssertionError("Expected retry to be rejected")
+    except registry.TrackingRetryNotAllowedError:
+        pass
+
+    test_db.refresh(record)
+    assert record.tracking_status == "pending"

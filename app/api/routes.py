@@ -9,9 +9,11 @@ from app.schemas import ModelCreate, ModelRead
 from app.security import require_api_key
 from app.services.registry import (
     DuplicateModelVersionError,
+    TrackingRetryNotAllowedError,
     create_model,
     get_model,
     list_models,
+    retry_tracking,
 )
 
 router = APIRouter(
@@ -55,6 +57,31 @@ def get_model_by_id(
     if record is None:
         raise HTTPException(
             status_code=404,
+            detail="Model version not found",
+        )
+
+    return record
+
+
+@router.post(
+    "/models/{model_id}/tracking/retry",
+    response_model=ModelRead,
+)
+def retry_model_tracking(
+    model_id: UUID,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    try:
+        record = retry_tracking(db, model_id)
+    except TrackingRetryNotAllowedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="Model version not found",
         )
 
