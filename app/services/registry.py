@@ -4,7 +4,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
+from app.services.url_validation import validate_health_check_url
 from app.db.models import RegisteredModel
 from app.services.tracking import log_registration
 
@@ -20,6 +20,10 @@ class TrackingRetryNotAllowedError(Exception):
 
 
 def create_model(db: Session, payload: dict) -> RegisteredModel:
+    health_check_url = payload.get("health_check_url")
+    if health_check_url is not None:
+        validate_health_check_url(str(health_check_url))
+
     record = RegisteredModel(**payload)
     db.add(record)
 
@@ -143,3 +147,32 @@ def list_models(db: Session) -> list[RegisteredModel]:
 
 def get_model(db: Session, model_id) -> RegisteredModel | None:
     return db.get(RegisteredModel, model_id)
+
+
+def update_health_check_url(
+    db: Session,
+    model_id,
+    health_check_url: str | None,
+) -> RegisteredModel | None:
+    """Update the health-check URL for a registered model."""
+
+    record = get_model(db, model_id)
+
+    if record is None:
+        return None
+
+    if health_check_url is not None:
+        validate_health_check_url(str(health_check_url))
+
+    record.health_check_url = health_check_url
+
+    db.commit()
+    db.refresh(record)
+
+    logger.info(
+        "Updated model health-check URL: model=%s configured=%s",
+        record.name,
+        health_check_url is not None,
+    )
+
+    return record

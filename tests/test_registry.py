@@ -237,3 +237,87 @@ def test_retry_tracking_rejects_pending_model(client, test_db):
 
     test_db.refresh(record)
     assert record.tracking_status == "pending"
+
+def test_update_model_health_check_url(client):
+    created = client.post(
+        "/api/v1/models",
+        json=PAYLOAD,
+        headers=AUTH_HEADERS,
+    )
+
+    assert created.status_code == 201
+    model_id = created.json()["id"]
+
+    health_url = "http://host.docker.internal:8001/health"
+
+    response = client.patch(
+        f"/api/v1/models/{model_id}/health-check",
+        json={"health_check_url": health_url},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["health_check_url"] == health_url
+
+
+def test_clear_model_health_check_url(client):
+    created = client.post(
+        "/api/v1/models",
+        json={
+            **PAYLOAD,
+            "health_check_url": "http://host.docker.internal:8001/health",
+        },
+        headers=AUTH_HEADERS,
+    )
+
+    model_id = created.json()["id"]
+
+    response = client.patch(
+        f"/api/v1/models/{model_id}/health-check",
+        json={"health_check_url": None},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["health_check_url"] is None
+
+
+def test_update_health_check_model_not_found(client):
+    response = client.patch(
+        f"/api/v1/models/{uuid.uuid4()}/health-check",
+        json={
+            "health_check_url": "http://host.docker.internal:8001/health"
+        },
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 404
+
+
+def test_update_health_check_invalid_url(client):
+    created = client.post(
+        "/api/v1/models",
+        json=PAYLOAD,
+        headers=AUTH_HEADERS,
+    )
+
+    model_id = created.json()["id"]
+
+    response = client.patch(
+        f"/api/v1/models/{model_id}/health-check",
+        json={"health_check_url": "not-a-valid-url"},
+        headers=AUTH_HEADERS,
+    )
+
+    assert response.status_code == 422
+
+
+def test_update_health_check_requires_api_key(client):
+    response = client.patch(
+        f"/api/v1/models/{uuid.uuid4()}/health-check",
+        json={
+            "health_check_url": "http://host.docker.internal:8001/health"
+        },
+    )
+
+    assert response.status_code == 401

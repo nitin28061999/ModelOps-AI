@@ -5,6 +5,16 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Settings:
+    health_check_timeout_seconds: float = float(
+        os.getenv("HEALTH_CHECK_TIMEOUT_SECONDS", "5")
+    )
+    health_check_interval_seconds: float = float(
+        os.getenv("HEALTH_CHECK_INTERVAL_SECONDS", "60")
+    )
+    health_check_allowed_origins: str = os.getenv(
+        "HEALTH_CHECK_ALLOWED_ORIGINS",
+        "http://host.docker.internal:8001",
+    )
     app_name: str = os.getenv("APP_NAME", "ModelOps AI")
     environment: str = os.getenv("ENVIRONMENT", "local")
     log_level: str = os.getenv("LOG_LEVEL", "INFO").upper()

@@ -1,11 +1,23 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.schemas import ModelCreate, ModelRead
+from app.schemas import (
+    HealthCheckRead,
+    HealthCheckURLUpdate,
+    HealthSummary,
+    ModelCreate,
+    ModelRead,
+)
 from app.security import require_api_key
 from app.services.registry import (
     DuplicateModelVersionError,
@@ -14,6 +26,12 @@ from app.services.registry import (
     get_model,
     list_models,
     retry_tracking,
+    update_health_check_url,
+)
+from app.services.monitoring import (
+    get_health_summary,
+    get_latest_health_check,
+    list_health_checks,
 )
 
 router = APIRouter(
@@ -63,6 +81,32 @@ def get_model_by_id(
     return record
 
 
+@router.patch(
+    "/models/{model_id}/health-check",
+    response_model=ModelRead,
+)
+def update_model_health_check(
+    model_id: UUID,
+    payload: HealthCheckURLUpdate,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    record = update_health_check_url(
+        db,
+        model_id,
+        str(payload.health_check_url)
+        if payload.health_check_url is not None
+        else None,
+    )
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    return record
+
+
 @router.post(
     "/models/{model_id}/tracking/retry",
     response_model=ModelRead,
@@ -86,3 +130,48 @@ def retry_model_tracking(
         )
 
     return record
+
+
+@router.get(
+    "/models/{model_id}/health",
+    response_model=HealthCheckRead | None,
+)
+def get_model_latest_health(
+    model_id: UUID,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if get_model(db, model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    return get_latest_health_check(db, model_id)
+
+
+@router.get(
+    "/models/{model_id}/health/history",
+    response_model=list[HealthCheckRead],
+)
+def get_model_health_history(
+    model_id: UUID,
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if get_model(db, model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    return list_health_checks(db, model_id, limit)
+
+
+@router.get(
+    "/health/summary",
+    response_model=HealthSummary,
+)
+def get_monitoring_summary(
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    return get_health_summary(db)

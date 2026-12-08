@@ -44,6 +44,7 @@ services:
       SMARTDEMAND_API_URL: ${SMARTDEMAND_API_URL:-http://host.docker.internal:8001}
       SMARTDEMAND_API_KEY: ${SMARTDEMAND_API_KEY:-}
       MODELOPS_API_KEY: ${MODELOPS_API_KEY:?MODELOPS_API_KEY must be set in .env}
+      HEALTH_CHECK_ALLOWED_ORIGINS: ${HEALTH_CHECK_ALLOWED_ORIGINS:-http://host.docker.internal:8001}
     ports:
       - "127.0.0.1:8010:8000"
     extra_hosts:
@@ -63,6 +64,24 @@ services:
         condition: service_healthy
       mlflow:
         condition: service_started
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment:
+      ENVIRONMENT: local
+      LOG_LEVEL: INFO
+      DATABASE_URL: postgresql+psycopg://modelops:modelops_dev_only@postgres:5432/modelops_app
+      HEALTH_CHECK_INTERVAL_SECONDS: "60"
+      HEALTH_CHECK_TIMEOUT_SECONDS: "5"
+      HEALTH_CHECK_ALLOWED_ORIGINS: ${HEALTH_CHECK_ALLOWED_ORIGINS:-http://host.docker.internal:8001}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      disable: true
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   postgres-data:

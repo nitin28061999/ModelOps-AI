@@ -13,6 +13,10 @@ payload = {
     "task_type": "time_series_regression",
     "source_repository": "https://github.com/nitin28061999/SmartDemand-AI",
     "inference_url": f"{SMARTDEMAND_URL.rstrip('/')}/forecast",
+    "health_check_url": os.getenv(
+        "SMARTDEMAND_HEALTH_URL",
+        "http://host.docker.internal:8001/health",
+    ),
     "artifact_uri": "models/xgboost_final_model.joblib",
     "input_schema": {
         "type": "object",
