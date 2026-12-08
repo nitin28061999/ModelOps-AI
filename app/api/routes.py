@@ -15,10 +15,18 @@ from app.schemas import (
     HealthCheckRead,
     HealthCheckURLUpdate,
     HealthSummary,
+    InferenceEventCreate,
+    InferenceEventRead,
     ModelCreate,
     ModelRead,
 )
 from app.security import require_api_key
+from app.services.inference import record_inference_event
+from app.services.monitoring import (
+    get_health_summary,
+    get_latest_health_check,
+    list_health_checks,
+)
 from app.services.registry import (
     DuplicateModelVersionError,
     TrackingRetryNotAllowedError,
@@ -27,11 +35,6 @@ from app.services.registry import (
     list_models,
     retry_tracking,
     update_health_check_url,
-)
-from app.services.monitoring import (
-    get_health_summary,
-    get_latest_health_check,
-    list_health_checks,
 )
 
 router = APIRouter(
@@ -53,11 +56,11 @@ def register_model(
 ):
     try:
         return create_model(db, payload.model_dump(mode="json"))
-    except DuplicateModelVersionError:
+    except DuplicateModelVersionError as e:
         raise HTTPException(
             status_code=409,
             detail="This model name and version are already registered",
-        )
+        ) from e
 
 
 @router.get("/models", response_model=list[ModelRead])
@@ -175,3 +178,28 @@ def get_monitoring_summary(
     db: Session = DB_SESSION_DEPENDENCY,
 ):
     return get_health_summary(db)
+
+
+@router.post(
+    "/models/{model_id}/inference-events",
+    response_model=InferenceEventRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_model_inference_event(
+    model_id: UUID,
+    payload: InferenceEventCreate,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    event = record_inference_event(
+        db,
+        model_id,
+        payload.model_dump(),
+    )
+
+    if event is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    return event

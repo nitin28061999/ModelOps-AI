@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -70,3 +71,36 @@ class ModelRead(BaseModel):
     mlflow_run_id: str | None
     tracking_status: str
     created_at: datetime
+
+
+class InferenceEventCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    latency_ms: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+    )
+    status: Literal["success", "error"]
+    http_status_code: int | None = Field(
+        default=None,
+        ge=100,
+        le=599,
+    )
+    error_type: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$",
+    )
+
+
+class InferenceEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_id: UUID
+    latency_ms: float
+    status: Literal["success", "error"]
+    http_status_code: int | None
+    error_type: str | None
+    recorded_at: datetime

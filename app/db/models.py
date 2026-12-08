@@ -1,9 +1,23 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, JSON, String, UniqueConstraint, func
-from sqlalchemy import Uuid
+
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.db.base import Base
+
 
 class RegisteredModel(Base):
     __tablename__ = "registered_models"
@@ -56,6 +70,51 @@ class ModelHealthCheck(Base):
     latency_ms: Mapped[float | None] = mapped_column(Float)
     error_message: Mapped[str | None] = mapped_column(String(1000))
     checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class ModelInferenceEvent(Base):
+    __tablename__ = "model_inference_events"
+    __table_args__ = (
+        Index(
+            "ix_model_inference_events_model_recorded",
+            "model_id",
+            "recorded_at",
+        ),
+        CheckConstraint(
+            "status IN ('success', 'error')",
+            name="ck_model_inference_events_status",
+        ),
+        CheckConstraint(
+            "latency_ms >= 0",
+            name="ck_model_inference_events_latency_nonnegative",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("registered_models.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    latency_ms: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+    http_status_code: Mapped[int | None] = mapped_column(Integer)
+    error_type: Mapped[str | None] = mapped_column(String(100))
+    recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
