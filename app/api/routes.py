@@ -1,4 +1,5 @@
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import (
@@ -17,10 +18,16 @@ from app.schemas import (
     HealthSummary,
     InferenceEventCreate,
     InferenceEventRead,
+    InferenceSummary,
+    InferenceTrend,
     ModelCreate,
     ModelRead,
 )
 from app.security import require_api_key
+from app.services.inference_analytics import (
+    get_inference_summary,
+    get_inference_trends,
+)
 from app.services.inference import record_inference_event
 from app.services.monitoring import (
     get_health_summary,
@@ -203,3 +210,37 @@ def create_model_inference_event(
         )
 
     return event
+
+
+@router.get(
+    "/models/{model_id}/inference/summary",
+    response_model=InferenceSummary,
+)
+def get_model_inference_summary(
+    model_id: UUID,
+    window: Literal["1h", "24h", "7d", "30d"] = Query(default="24h"),
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if get_model(db, model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+    return get_inference_summary(db, model_id, window)
+
+
+@router.get(
+    "/models/{model_id}/inference/trends",
+    response_model=list[InferenceTrend],
+)
+def get_model_inference_trends(
+    model_id: UUID,
+    window: Literal["1h", "24h", "7d", "30d"] = Query(default="24h"),
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if get_model(db, model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+    return get_inference_trends(db, model_id, window)

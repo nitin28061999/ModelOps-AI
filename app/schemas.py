@@ -104,3 +104,24 @@ class InferenceEventRead(BaseModel):
     http_status_code: int | None
     error_type: str | None
     recorded_at: datetime
+
+
+class InferenceSummary(BaseModel):
+    window: Literal["1h", "24h", "7d", "30d"]
+    total_requests: int
+    successful_requests: int
+    failed_requests: int
+    success_rate: float
+    average_latency_ms: float | None
+    p95_latency_ms: float | None
+    min_latency_ms: float | None
+    max_latency_ms: float | None
+
+
+class InferenceTrend(BaseModel):
+    bucket_start: str
+    total_requests: int
+    successful_requests: int
+    failed_requests: int
+    average_latency_ms: float
+    error_rate: float
