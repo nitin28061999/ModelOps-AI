@@ -119,3 +119,104 @@ class ModelInferenceEvent(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class ModelDriftProfile(Base):
+    __tablename__ = "model_drift_profiles"
+    __table_args__ = (
+        UniqueConstraint(
+            "model_id",
+            name="uq_model_drift_profiles_model_id",
+        ),
+        CheckConstraint(
+            "warning_threshold >= 0",
+            name="ck_model_drift_profiles_warning_nonnegative",
+        ),
+        CheckConstraint(
+            "critical_threshold > warning_threshold",
+            name="ck_model_drift_profiles_critical_gt_warning",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("registered_models.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    feature_profiles: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+    )
+    warning_threshold: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+        default=0.10,
+    )
+    critical_threshold: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+        default=0.20,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class ModelDriftReport(Base):
+    __tablename__ = "model_drift_reports"
+    __table_args__ = (
+        Index(
+            "ix_model_drift_reports_model_evaluated",
+            "model_id",
+            "evaluated_at",
+        ),
+        CheckConstraint(
+            "status IN ('stable', 'warning', 'critical')",
+            name="ck_model_drift_reports_status",
+        ),
+        CheckConstraint(
+            "sample_size > 0",
+            name="ck_model_drift_reports_sample_size_positive",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("registered_models.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+    feature_scores: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+    )
+    sample_size: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+    evaluated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

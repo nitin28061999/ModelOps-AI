@@ -1,8 +1,16 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StrictFloat,
+    field_validator,
+    model_validator,
+)
 
 from app.services.url_validation import validate_health_check_url
 
@@ -125,3 +133,119 @@ class InferenceTrend(BaseModel):
     failed_requests: int
     average_latency_ms: float
     error_rate: float
+
+class DriftFeatureProfile(BaseModel):
+    """Reference distribution for one numerical feature."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bin_edges: list[StrictFloat] = Field(min_length=2, max_length=101)
+    counts: list[Annotated[int, Field(strict=True, ge=0)]] = Field(
+        min_length=1,
+        max_length=100,
+    )
+
+    @model_validator(mode="after")
+    def validate_distribution(self):
+        if len(self.counts) != len(self.bin_edges) - 1:
+            raise ValueError("Counts must match the number of bins")
+
+        if any(
+            right <= left
+            for left, right in zip(self.bin_edges, self.bin_edges[1:])
+        ):
+            raise ValueError("Bin edges must be strictly increasing")
+
+        if sum(self.counts) <= 0:
+            raise ValueError("Reference counts must have a positive total")
+
+        return self
+
+
+class DriftProfileCreate(BaseModel):
+    """Create or replace a model's reference drift profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    feature_profiles: dict[str, DriftFeatureProfile] = Field(
+        min_length=1,
+        max_length=100,
+    )
+    warning_threshold: StrictFloat = Field(
+        default=0.10,
+        ge=0,
+        allow_inf_nan=False,
+    )
+    critical_threshold: StrictFloat = Field(
+        default=0.20,
+        gt=0,
+        allow_inf_nan=False,
+    )
+
+    @field_validator("feature_profiles")
+    @classmethod
+    def validate_feature_names(cls, value):
+        for name in value:
+            if not name or len(name) > 100:
+                raise ValueError(
+                    "Feature names must contain 1 to 100 characters"
+                )
+        return value
+
+    @model_validator(mode="after")
+    def validate_thresholds(self):
+        if self.critical_threshold <= self.warning_threshold:
+            raise ValueError(
+                "critical_threshold must be greater than warning_threshold"
+            )
+        return self
+
+
+class DriftEvaluationCreate(BaseModel):
+    """Current aggregate histogram counts for drift evaluation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_distributions: dict[
+        str,
+        list[Annotated[int, Field(strict=True, ge=0)]],
+    ] = Field(min_length=1, max_length=100)
+
+    @field_validator("current_distributions")
+    @classmethod
+    def validate_current_features(cls, value):
+        for name, counts in value.items():
+            if not name or len(name) > 100:
+                raise ValueError(
+                    "Feature names must contain 1 to 100 characters"
+                )
+
+            if not counts or len(counts) > 100:
+                raise ValueError(
+                    "Each feature must contain 1 to 100 bin counts"
+                )
+
+        return value
+
+
+class DriftProfileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_id: UUID
+    feature_profiles: dict
+    warning_threshold: float
+    critical_threshold: float
+    created_at: datetime
+    updated_at: datetime
+
+
+class DriftReportRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_id: UUID
+    status: Literal["stable", "warning", "critical"]
+    feature_scores: dict
+    sample_size: int
+    evaluated_at: datetime
