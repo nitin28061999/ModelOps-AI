@@ -65,6 +65,29 @@ services:
       mlflow:
         condition: service_started
 
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    environment:
+      MODELOPS_API_URL: http://api:8000
+      MODELOPS_API_KEY: ${MODELOPS_API_KEY:?MODELOPS_API_KEY must be set in .env}
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      api:
+        condition: service_healthy
+
   worker:
     build: .
     command: ["python", "-m", "app.worker"]

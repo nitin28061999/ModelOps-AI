@@ -1,6 +1,6 @@
 # ModelOps AI
 
-A production-oriented ML lifecycle control plane. Phase 1 provides a FastAPI model registry, PostgreSQL persistence, and MLflow experiment tracking. SmartDemand AI is the first external model integration.
+A production-oriented ML lifecycle control plane built with FastAPI, PostgreSQL, and MLflow. ModelOps AI provides model registration, lifecycle tracking, health monitoring, inference analytics, drift detection, alert management, and a Streamlit monitoring dashboard. SmartDemand AI is the first external model integration.
 
 ## Architecture decisions
 
@@ -76,6 +76,7 @@ The API container applies Alembic migrations automatically during startup.
 | Liveness | http://localhost:8010/health/live |
 | Readiness | http://localhost:8010/health/ready |
 | MLflow UI | http://localhost:5000 |
+| Monitoring Dashboard | http://localhost:8501 |
 
 Check application health:
 
@@ -89,6 +90,96 @@ Open the MLflow UI:
 ```powershell
 Start-Process http://localhost:5000
 ```
+
+## Monitoring dashboard
+
+ModelOps AI includes a Streamlit dashboard for monitoring registered models through the authenticated ModelOps API.
+
+### Dashboard capabilities
+
+- **Operational overview:** Registered model counts and health status.
+- **Model registry:** Search and inspect registered model metadata and endpoints.
+- **Health monitoring:** Latest health-check results and health history.
+- **Inference analytics:** Request volume, success rate, latency statistics, and trends.
+- **Drift monitoring:** Configure reference feature distributions, evaluate drift, and inspect historical reports.
+- **Alert management:** Filter alerts, inspect details, acknowledge alerts, and resolve incidents.
+
+The dashboard communicates with the ModelOps API over HTTP. It does not access the database directly.
+
+### Run locally
+
+Install dashboard dependencies:
+
+```powershell
+python -m pip install -r dashboard\requirements.txt
+```
+
+Set the API connection settings in PowerShell:
+
+```powershell
+$env:MODELOPS_API_URL = "http://localhost:8010"
+```
+
+Load the API key from the root `.env` file without displaying it:
+
+```powershell
+$keyLine = Get-Content .env |
+    Where-Object { $_ -match '^\s*MODELOPS_API_KEY\s*=' } |
+    Select-Object -First 1
+
+if (-not $keyLine) {
+    throw "MODELOPS_API_KEY was not found in .env"
+}
+
+$env:MODELOPS_API_KEY = ($keyLine -replace '^\s*MODELOPS_API_KEY\s*=\s*', '').Trim().Trim('"').Trim("'")
+```
+
+Start the dashboard:
+
+```powershell
+python -m streamlit run dashboard/app.py
+```
+
+Open http://localhost:8501.
+
+### Run with Docker Compose
+
+Build and start the services:
+
+```powershell
+docker compose up --build -d
+```
+
+The dashboard uses the internal Docker service address `http://api:8000` and receives its API key through the `MODELOPS_API_KEY` environment variable.
+
+Open http://localhost:8501.
+
+Check service status:
+
+```powershell
+docker compose ps
+```
+
+View dashboard logs:
+
+```powershell
+docker compose logs --tail=60 dashboard
+```
+
+Stop the services:
+
+```powershell
+docker compose down
+```
+
+### Dashboard configuration
+
+| Variable | Description |
+|---|---|
+| `MODELOPS_API_URL` | Base URL of the ModelOps API |
+| `MODELOPS_API_KEY` | API authentication key |
+
+Do not commit `.env` files or API keys. The dashboard container runs separately from the API container and uses its own dependencies from `dashboard/requirements.txt`.
 
 ## SmartDemand integration
 
@@ -146,6 +237,11 @@ The application includes:
 - HTTP method, path, status code, and duration logging
 - Exception logging with tracebacks
 - Liveness and readiness endpoints
+- Model health checks and health history
+- Inference request and latency analytics
+- Feature drift monitoring using population stability index (PSI)
+- Alert rules, alert history, and incident lifecycle management
+- Streamlit monitoring dashboard with Plotly visualizations
 
 ## Kubernetes direction
 
