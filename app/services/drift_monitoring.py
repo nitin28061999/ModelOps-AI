@@ -2,13 +2,14 @@
 import math
 from numbers import Integral, Real
 from uuid import UUID
-
+import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
+from app.services.alerting import evaluate_drift_report_alerts
 from app.db.models import ModelDriftProfile, ModelDriftReport
 from app.services.drift import calculate_psi, classify_drift
 from app.services.registry import get_model
+logger = logging.getLogger(__name__)
 
 MAX_FEATURES = 100
 MAX_BINS = 100
@@ -275,5 +276,14 @@ def evaluate_drift(
     except Exception:
         db.rollback()
         raise
+
+    try:
+        evaluate_drift_report_alerts(db, report)
+    except Exception:
+        logger.exception(
+            "Failed to evaluate drift alerts for model %s",
+            model_id,
+        )
+        db.refresh(report)
 
     return report

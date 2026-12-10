@@ -10,11 +10,15 @@ from fastapi import (
     status,
 )
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import ModelDriftReport
 from app.db.session import get_db
 from app.schemas import (
+    AlertRuleCreate,
+    AlertRuleRead,
+    AlertRuleUpdate,
     DriftEvaluationCreate,
     DriftProfileCreate,
     DriftProfileRead,
@@ -26,10 +30,22 @@ from app.schemas import (
     InferenceEventRead,
     InferenceSummary,
     InferenceTrend,
+    ModelAlertRead,
     ModelCreate,
     ModelRead,
 )
 from app.security import require_api_key
+from app.services.alerting import (
+    AlertNotFoundError,
+    InvalidAlertStateError,
+    acknowledge_alert,
+    create_alert_rule,
+    get_alert,
+    list_alert_rules,
+    list_alerts,
+    resolve_alert,
+    update_alert_rule,
+)
 from app.services.drift_monitoring import (
     evaluate_drift,
     upsert_drift_profile,
@@ -349,3 +365,157 @@ def get_model_drift_reports(
         .limit(limit)
     )
     return list(db.scalars(statement).all())
+
+
+@router.post(
+    "/alert-rules",
+    response_model=AlertRuleRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_model_alert_rule(
+    payload: AlertRuleCreate,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if get_model(db, payload.model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    try:
+        return create_alert_rule(
+            db,
+            payload.model_dump(),
+        )
+    except IntegrityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An alert rule already exists for this model and condition",
+        ) from exc
+
+
+@router.get(
+    "/alert-rules",
+    response_model=list[AlertRuleRead],
+)
+def get_model_alert_rules(
+    model_id: UUID | None = Query(default=None),  # noqa: B008
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if model_id is not None and get_model(db, model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    return list_alert_rules(db, model_id)
+
+@router.patch(
+    "/alert-rules/{rule_id}",
+    response_model=AlertRuleRead,
+)
+def update_model_alert_rule(
+    rule_id: UUID,
+    payload: AlertRuleUpdate,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    rule = update_alert_rule(
+        db,
+        rule_id,
+        payload.model_dump(exclude_unset=True),
+    )
+
+    if rule is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alert rule not found",
+        )
+
+    return rule
+
+
+@router.get(
+    "/alerts",
+    response_model=list[ModelAlertRead],
+)
+def get_model_alerts(
+    model_id: UUID | None = Query(default=None),
+    alert_status: Literal["open", "acknowledged", "resolved"] | None = Query(
+        default=None,
+        alias="status",
+    ),
+    severity: Literal["warning", "critical"] | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    if model_id is not None and get_model(db, model_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model version not found",
+        )
+
+    return list_alerts(
+        db,
+        model_id=model_id,
+        status=alert_status,
+        severity=severity,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/alerts/{alert_id}",
+    response_model=ModelAlertRead,
+)
+def get_model_alert_by_id(
+    alert_id: UUID,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    alert = get_alert(db, alert_id)
+
+    if alert is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alert not found",
+        )
+
+    return alert
+
+
+@router.post(
+    "/alerts/{alert_id}/acknowledge",
+    response_model=ModelAlertRead,
+)
+def acknowledge_model_alert(
+    alert_id: UUID,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    try:
+        return acknowledge_alert(db, alert_id)
+    except AlertNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alert not found",
+        ) from exc
+    except InvalidAlertStateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/alerts/{alert_id}/resolve",
+    response_model=ModelAlertRead,
+)
+def resolve_model_alert(
+    alert_id: UUID,
+    db: Session = DB_SESSION_DEPENDENCY,
+):
+    try:
+        return resolve_alert(db, alert_id)
+    except AlertNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alert not found",
+        ) from exc

@@ -28,6 +28,9 @@ class FakeSession:
         if self.fail_commit:
             raise SQLAlchemyError("database write failed")
 
+    def refresh(self, record):
+        pass
+
 
 def test_monitoring_cycle_continues_after_check_and_persistence_errors(
     monkeypatch,
@@ -69,3 +72,98 @@ def test_monitoring_cycle_continues_after_check_and_persistence_errors(
     assert sessions[1].added[0].status == "unhealthy"
     assert sessions[2].added[0].model_id == second_model[0]
     assert sessions[2].added[0].status == "healthy"
+
+
+def test_monitoring_cycle_evaluates_alert_after_persistence(monkeypatch):
+    model_id = uuid4()
+    model = (model_id, "test-model", "http://test/health")
+    sessions = [
+        FakeSession(models=[model]),
+        FakeSession(),
+    ]
+    session_iterator = iter(sessions)
+    monkeypatch.setattr(
+        worker,
+        "SessionLocal",
+        lambda: next(session_iterator),
+    )
+    monkeypatch.setattr(
+        worker,
+        "check_endpoint",
+        lambda url: {
+            "status": "unhealthy",
+            "http_status_code": 503,
+            "latency_ms": 10.0,
+            "error_message": "Service unavailable",
+        },
+    )
+    evaluated = []
+
+    def record_alert_evaluation(db, health_check):
+        evaluated.append((db, health_check))
+
+    monkeypatch.setattr(
+        worker,
+        "evaluate_health_check_alert",
+        record_alert_evaluation,
+    )
+
+    summary = worker.run_monitoring_cycle()
+
+    assert summary == {
+        "checked": 1,
+        "unhealthy": 1,
+        "persistence_errors": 0,
+    }
+    assert len(sessions[1].added) == 1
+    assert evaluated == [(sessions[1], sessions[1].added[0])]
+    assert evaluated[0][1].model_id == model_id
+    assert evaluated[0][1].status == "unhealthy"
+
+
+def test_monitoring_cycle_continues_when_alert_evaluation_fails(
+    monkeypatch,
+    caplog,
+):
+    model_id = uuid4()
+    model = (model_id, "test-model", "http://test/health")
+    sessions = [
+        FakeSession(models=[model]),
+        FakeSession(),
+    ]
+    session_iterator = iter(sessions)
+    monkeypatch.setattr(
+        worker,
+        "SessionLocal",
+        lambda: next(session_iterator),
+    )
+    monkeypatch.setattr(
+        worker,
+        "check_endpoint",
+        lambda url: {
+            "status": "unhealthy",
+            "http_status_code": 503,
+            "latency_ms": 10.0,
+            "error_message": "Service unavailable",
+        },
+    )
+
+    def fail_alert_evaluation(db, health_check):
+        raise RuntimeError("alert evaluation failed")
+
+    monkeypatch.setattr(
+        worker,
+        "evaluate_health_check_alert",
+        fail_alert_evaluation,
+    )
+
+    summary = worker.run_monitoring_cycle()
+
+    assert summary == {
+        "checked": 1,
+        "unhealthy": 1,
+        "persistence_errors": 0,
+    }
+    assert len(sessions[1].added) == 1
+    assert sessions[1].added[0].model_id == model_id
+    assert "Failed to evaluate health alert for test-model" in caplog.text

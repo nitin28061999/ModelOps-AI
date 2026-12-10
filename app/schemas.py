@@ -249,3 +249,67 @@ class DriftReportRead(BaseModel):
     feature_scores: dict
     sample_size: int
     evaluated_at: datetime
+
+class AlertRuleCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model_id: UUID
+    condition: Literal[
+        "health_unhealthy",
+        "drift_warning",
+        "drift_critical",
+    ]
+    severity: Literal["warning", "critical"]
+    enabled: bool = True
+
+
+class AlertRuleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    severity: Literal["warning", "critical"] | None = None
+    enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_update_fields(self):
+        if self.severity is None and self.enabled is None:
+            raise ValueError("At least one update field is required")
+        return self
+
+
+class AlertRuleRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_id: UUID
+    condition: Literal[
+        "health_unhealthy",
+        "drift_warning",
+        "drift_critical",
+    ]
+    severity: Literal["warning", "critical"]
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class ModelAlertRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    model_id: UUID
+    rule_id: UUID | None
+    condition: Literal[
+        "health_unhealthy",
+        "drift_warning",
+        "drift_critical",
+    ]
+    severity: Literal["warning", "critical"]
+    status: Literal["open", "acknowledged", "resolved"]
+    title: str
+    description: str
+    source_health_check_id: UUID | None
+    source_drift_report_id: UUID | None
+    first_triggered_at: datetime
+    last_triggered_at: datetime
+    acknowledged_at: datetime | None
+    resolved_at: datetime | None

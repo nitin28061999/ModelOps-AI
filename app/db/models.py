@@ -220,3 +220,148 @@ class ModelDriftReport(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+class AlertRule(Base):
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        UniqueConstraint(
+            "model_id",
+            "condition",
+            name="uq_alert_rules_model_condition",
+        ),
+        CheckConstraint(
+            "condition IN ('health_unhealthy', 'drift_warning', 'drift_critical')",
+            name="ck_alert_rules_condition",
+        ),
+        CheckConstraint(
+            "severity IN ('warning', 'critical')",
+            name="ck_alert_rules_severity",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("registered_models.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    condition: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+    )
+    severity: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+    enabled: Mapped[bool] = mapped_column(
+        default=True,
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class ModelAlert(Base):
+    __tablename__ = "model_alerts"
+    __table_args__ = (
+        CheckConstraint(
+            "condition IN ('health_unhealthy', 'drift_warning', 'drift_critical')",
+            name="ck_model_alerts_condition",
+        ),
+        CheckConstraint(
+            "severity IN ('warning', 'critical')",
+            name="ck_model_alerts_severity",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'acknowledged', 'resolved')",
+            name="ck_model_alerts_status",
+        ),
+        CheckConstraint(
+            "NOT (source_health_check_id IS NOT NULL AND source_drift_report_id IS NOT NULL)",
+            name="ck_model_alerts_single_source",
+        ),
+        Index(
+            "ix_model_alerts_model_status_triggered",
+            "model_id",
+            "status",
+            "last_triggered_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    model_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("registered_models.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    rule_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("alert_rules.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    condition: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+    )
+    severity: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="open",
+    )
+    title: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+    description: Mapped[str] = mapped_column(
+        String(2000),
+        nullable=False,
+    )
+    source_health_check_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("model_health_checks.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    source_drift_report_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("model_drift_reports.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    first_triggered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    last_triggered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )

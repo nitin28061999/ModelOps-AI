@@ -1,13 +1,13 @@
 import logging
 import time
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings
 from app.db.models import ModelHealthCheck, RegisteredModel
 from app.db.session import SessionLocal
+from app.services.alerting import evaluate_health_check_alert
 from app.services.health import check_endpoint
 
 settings = Settings()
@@ -32,7 +32,7 @@ def run_monitoring_cycle() -> dict:
     for model_id, model_name, health_url in models:
         try:
             result = check_endpoint(health_url) # pyright: ignore[reportArgumentType]
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate unexpected health check failures
             logger.warning(
                 "Unexpected health check error for %s: %s",
                 model_name,
@@ -50,8 +50,20 @@ def run_monitoring_cycle() -> dict:
 
         try:
             with SessionLocal() as db:
-                db.add(ModelHealthCheck(model_id=model_id, **result))
+                health_check = ModelHealthCheck(
+                    model_id=model_id,
+                    **result,
+                )
+                db.add(health_check)
                 db.commit()
+                db.refresh(health_check)
+                try:
+                    evaluate_health_check_alert(db, health_check)
+                except Exception:
+                    logger.exception(
+                        "Failed to evaluate health alert for %s",
+                        model_name,
+                    )
         except SQLAlchemyError:
             persistence_errors += 1
             logger.exception(
