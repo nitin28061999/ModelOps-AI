@@ -1,6 +1,5 @@
 
 import httpx
-import pytest
 
 from app.services.health import check_endpoint
 
